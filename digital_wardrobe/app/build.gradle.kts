@@ -29,7 +29,16 @@ android {
         buildConfigField("String", "SITE_URL", "\"${buildConfigValue("SITE_URL")}\"")
     }
 
-    buildTypes { release { isMinifyEnabled = false } }
+    buildTypes {
+        release {
+            // R8 shrinks the APK to a few MB; the libraries ship their own keep rules.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // shortcut: signed with the debug key so it installs over the debug build; switch to the Play upload key before publishing.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
