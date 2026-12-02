@@ -161,3 +161,14 @@ def test_full_length_trousers_at_the_frame_edge_are_kept(monkeypatch):
     labels[100:200, 60:140] = 6                   # trousers running out of the frame, but mostly there
     names, _ = worn(monkeypatch, labels)
     assert names == [("Top", "topwear"), ("Trousers", "bottomwear")]
+
+
+def test_a_matte_that_misses_the_person_is_ignored(photo, monkeypatch):
+    """A mirror selfie in a busy shop: the subject matte found nothing (all ~0) and used to
+    erase every garment, so the upload said "No clothing could be separated"."""
+    monkeypatch.setattr(segmenter.matting, "subject_matte",
+                        lambda image: np.zeros((image.height, image.width), np.float32))
+    with capture_crops():
+        result = segmenter.extract_garments(photo, 0)
+    assert [i["category"] for i in result["items"]] == ["topwear"]
+    assert result["notice"] is None

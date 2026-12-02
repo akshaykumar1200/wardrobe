@@ -1,4 +1,5 @@
 from pathlib import Path
+import asyncio
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -10,7 +11,7 @@ from backend.config import settings
 from backend.database import engine, Base, SessionLocal
 from backend.models import User
 from backend.auth import hash_password, limiter
-from backend.routers import auth_routes, items, uploads, images, admin, outfits, wears, cutout
+from backend.routers import auth_routes, items, uploads, images, admin, outfits, wears, cutout, app_direct, skin_tone
 
 app = FastAPI(title="Digital Wardrobe")
 
@@ -65,12 +66,33 @@ def startup_event():
     finally:
         db.close()
 
+    if settings.FLOW_URL:
+        app.state.flow_watch_task = asyncio.create_task(_run_flow_watch())
+
+
+async def _run_flow_watch():
+    from backend.flow_watch import watch_loop
+    await watch_loop()
+
+
+@app.on_event("shutdown")
+async def stop_flow_watch():
+    task = getattr(app.state, "flow_watch_task", None)
+    if task:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
 
 # Register Production API Routers
 app.include_router(auth_routes.router)
 app.include_router(items.router)
 app.include_router(uploads.router)
 app.include_router(cutout.router)
+app.include_router(skin_tone.router)
+app.include_router(app_direct.router)
 app.include_router(images.router)
 app.include_router(admin.router)
 app.include_router(outfits.router)

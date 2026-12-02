@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     CLOUD_MODE: bool = False
     SUPABASE_URL: str = ""
     SUPABASE_SERVICE_KEY: str = ""
+    # Public website Supabase credentials used to validate native-app access tokens.
+    APP_SUPABASE_URL: str = ""
+    APP_SUPABASE_KEY: str = ""
     SUPABASE_BUCKET: str = "wardrobe"
     MAX_UPLOAD_MB: int = 10
     ALLOWED_IMAGE_TYPES: str = "image/jpeg,image/png,image/webp"
@@ -26,6 +29,11 @@ class Settings(BaseSettings):
     # flow-mcp's local API (e.g. http://127.0.0.1:8787) for clean Google Flow product pictures.
     # Empty turns it off.
     FLOW_URL: str = ""
+    FLOW_CALLBACK_URL: str = ""   # the website address finished Flow pictures are sent to
+    FLOW_PROJECT_URL: str = ""
+    FLOW_MCP_DIR: str = r"C:\Users\Lenovo\Desktop\flow-mcp"
+    WARDROBE_START_SCRIPT: str = r"C:\Users\Lenovo\Desktop\wardrobe-start\start.ps1"
+    FLOW_WATCH_SECONDS: int = 300
 
     SESSION_SECRET: str = "default_secret_please_change_in_production"
     SESSION_DAYS: int = 30

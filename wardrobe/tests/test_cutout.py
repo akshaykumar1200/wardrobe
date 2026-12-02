@@ -148,9 +148,12 @@ def test_upload_validation_matches_upload_route(client, monkeypatch, patched_ext
 
 
 @pytest.fixture(autouse=True)
-def fresh_jobs():
+def fresh_jobs(monkeypatch):
     from backend.auth import limiter
     from backend.routers import cutout
+    # .env points these at the real Flow app and the live website; a test that wants Flow sets its own.
+    monkeypatch.setattr(settings, "FLOW_URL", "")
+    monkeypatch.setattr(settings, "FLOW_CALLBACK_URL", "")
     cutout._jobs.clear()
     limiter.reset()   # the file posts more than the 20/minute limit allows
     yield
@@ -393,11 +396,11 @@ def test_cutout_returns_at_once_and_flow_picture_is_fetched_later(client, monkey
     with TestClient(app) as c:      # one event loop for both requests, so the background picture survives
         items = _post_with_flow(c, monkeypatch, fake_draw)
         assert items["Top"]["png_base64"]                     # the cut-out comes back straight away
-        assert items["Shoes"]["flatlay_id"] is None           # shoes are not redrawn
         body = _poll_flatlay(c, items["Top"]["flatlay_id"])
-    assert body.json()["status"] == "ready"
+        shoes = _poll_flatlay(c, items["Shoes"]["flatlay_id"])   # every piece gets one, shoes too
+    assert body.json()["status"] == "ready" and shoes.json()["status"] == "ready"
     assert base64.b64decode(body.json()["png_base64"]) == green
-    assert drawn_for == ["Top"]
+    assert drawn_for == ["Top", "Shoes"]                         # one at a time, in order
 
 
 def test_failed_flow_picture_reports_failed_and_unknown_id_is_404(client, monkeypatch):
@@ -483,3 +486,159 @@ def test_existing_cutout_can_start_a_flow_picture(client, monkeypatch):
         assert c.post("/api/cutout/flatlay", files={"image": ("cut.png", cut, "image/png")},
                       headers={"X-Cutout-Key": "shared-secret"}).status_code == 503
     assert got == [("RGBA", "Green Tee")]   # transparency reaches Flow, so the reference is on white
+
+
+def test_flow_picture_is_sent_to_the_website_whichever_comes_first(monkeypatch):
+    """The website may say where the piece lives before or after Flow finishes; it is sent once either way."""
+    import asyncio
+    import httpx
+    from backend import flow_shot
+
+    monkeypatch.setattr(settings, "FLOW_URL", "http://127.0.0.1:8787")
+    monkeypatch.setattr(settings, "FLOW_CALLBACK_URL", "https://site.test/api/flatlay-done")
+    monkeypatch.setattr(settings, "CUTOUT_API_KEY", "shared-secret")
+    for state in (flow_shot._shots, flow_shot._targets, flow_shot._sent):
+        state.clear()
+    got = []
+
+    def handler(request):
+        assert str(request.url) == "https://site.test/api/flatlay-done"
+        got.append((request.headers["x-cutout-key"], request.content))
+        return httpx.Response(200, json={"attached": 1})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(flow_shot.httpx, "AsyncClient",
+                        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+
+    async def scenario():
+        gate = asyncio.Event()
+
+        async def fake_draw(png, name):
+            await gate.wait()
+            return b"PNG-" + png
+
+        monkeypatch.setattr(flow_shot, "_draw", fake_draw)
+        early = flow_shot.start(b"a", "Top")
+        assert flow_shot.deliver_to(early, "u1/flats/a.png")   # told before the picture is done
+        gate.set()
+        late = flow_shot.start(b"b", "Top")
+        await asyncio.sleep(0.05)                              # done before it is told
+        assert flow_shot.deliver_to(late, "u1/flats/b.png")
+        assert flow_shot.deliver_to(late, "u1/flats/b.png")    # told twice, sent once
+        for _ in range(100):
+            if len(got) >= 2:
+                break
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.05)
+        assert not flow_shot.deliver_to("0" * 16, "u1/flats/c.png")
+
+    asyncio.run(scenario())
+    assert len(got) == 2 and {key for key, _ in got} == {"shared-secret"}
+    sent = b" ".join(body for _, body in got)
+    for part in (b"PNG-a", b"PNG-b", b"u1/flats/a.png", b"u1/flats/b.png"):
+        assert part in sent
+
+
+def test_deliver_endpoint_checks_its_input(client, monkeypatch):
+    c = TestClient(app)
+    from backend import flow_shot
+    monkeypatch.setattr(settings, "CUTOUT_API_KEY", "shared-secret")
+    monkeypatch.setattr(flow_shot, "deliver_to", lambda shot_id, path: shot_id == "a" * 16)
+    key = {"X-Cutout-Key": "shared-secret"}
+    good = "0b3c2f9e-1d2a-4c55-9a77-6f0e5b1c2d3e/flats/0b3c2f9e-aaaa.png"
+
+    assert c.post(f"/api/cutout/flatlay/{'a' * 16}/deliver", data={"cutout_path": good}).status_code == 401
+    assert c.post(f"/api/cutout/flatlay/{'a' * 16}/deliver", data={"cutout_path": "../x.png"},
+                       headers=key).status_code == 400
+    assert c.post(f"/api/cutout/flatlay/{'b' * 16}/deliver", data={"cutout_path": good},
+                       headers=key).status_code == 404
+    assert c.post(f"/api/cutout/flatlay/{'a' * 16}/deliver", data={"cutout_path": good},
+                       headers=key).status_code == 200
+
+
+def test_asking_again_for_the_same_piece_draws_once_and_retries_after_a_failure(monkeypatch):
+    """The closet can ask for every piece on each visit; a piece already on its way is not drawn twice."""
+    import asyncio
+    from backend import flow_shot
+
+    monkeypatch.setattr(settings, "FLOW_URL", "http://127.0.0.1:8787")
+    monkeypatch.setattr(settings, "FLOW_CALLBACK_URL", "")
+    for state in (flow_shot._shots, flow_shot._targets, flow_shot._sent, flow_shot._by_path):
+        state.clear()
+    results = iter([None, b"PNG", b"PNG2"])   # the first drawing fails, the retry works
+    drawn = []
+
+    async def fake_draw(png, name):
+        drawn.append(name)
+        await asyncio.sleep(0.01)
+        return next(results)
+
+    monkeypatch.setattr(flow_shot, "_draw", fake_draw)
+    path = "0b3c2f9e-1d2a-4c55-9a77-6f0e5b1c2d3e/flats/a.png"
+
+    async def scenario():
+        first = flow_shot.start(b"x", "Top", path)
+        assert flow_shot.start(b"x", "Top", path) == first        # still drawing: same picture
+        await asyncio.sleep(0.05)
+        assert flow_shot.status(first)[0] == "failed"
+        second = flow_shot.start(b"x", "Top", path)               # failed: drawn again
+        assert second != first
+        await asyncio.sleep(0.05)
+        assert flow_shot.status(second) == ("ready", b"PNG")
+        assert flow_shot.start(b"x", "Top", path) == second       # done: not drawn a third time
+        renamed = flow_shot.start(b"x", "Red Jacket", path)       # renamed piece: drawn anew
+        assert renamed not in (first, second)
+        await asyncio.sleep(0.05)
+
+    asyncio.run(scenario())
+    assert drawn == ["Top", "Top", "Red Jacket"]
+
+
+def test_flatlay_endpoint_takes_an_optional_cutout_path(client, monkeypatch):
+    from backend import flow_shot
+    monkeypatch.setattr(settings, "CUTOUT_API_KEY", "shared-secret")
+    got = []
+    monkeypatch.setattr(flow_shot, "start", lambda png, name, path=None: got.append(path) or "a" * 16)
+    c = TestClient(app)
+    cut = _upload_bytes(Image.new("RGBA", (6, 6), (0, 0, 0, 0)))
+    key = {"X-Cutout-Key": "shared-secret"}
+    good = "0b3c2f9e-1d2a-4c55-9a77-6f0e5b1c2d3e/manual/photo.jpg"
+
+    def post(data):
+        return c.post("/api/cutout/flatlay", data=data, files={"image": ("c.png", cut, "image/png")}, headers=key)
+
+    assert post({"name": "Bag", "cutout_path": good}).status_code == 200
+    assert post({"name": "Bag"}).status_code == 200
+    assert post({"name": "Bag", "cutout_path": "0b3c2f9e-1d2a-4c55-9a77-6f0e5b1c2d3e/../x.png"}).status_code == 400
+    assert got == [good, None]
+
+
+def test_a_fresh_upload_jumps_the_catch_up_queue(monkeypatch):
+    """Pictures for a photo just uploaded are drawn before older pieces still waiting their turn."""
+    import asyncio
+    from backend import flow_shot
+
+    monkeypatch.setattr(settings, "FLOW_URL", "http://127.0.0.1:8787")
+    for state in (flow_shot._shots, flow_shot._targets, flow_shot._sent, flow_shot._by_path):
+        state.clear()
+    order = []
+
+    async def fake_draw(png, name):
+        order.append(name)
+        await asyncio.sleep(0.02)
+        return b"PNG"
+
+    monkeypatch.setattr(flow_shot, "_draw", fake_draw)
+
+    async def scenario():
+        ids = [flow_shot.start(b"x", f"old {i}") for i in range(3)]   # catch-up: queued first
+        await asyncio.sleep(0.005)                                     # "old 0" is drawing now
+        ids.append(flow_shot.start(b"x", "new", urgent=True))         # a photo just uploaded
+        for _ in range(200):
+            if all(flow_shot.status(i)[0] == "ready" for i in ids):
+                break
+            await asyncio.sleep(0.01)
+
+    asyncio.run(scenario())
+    assert order[:2] == ["old 0", "new"]                 # the upload goes next...
+    assert sorted(order[2:]) == ["old 1", "old 2"]        # ...then the rest (their order is not kept)

@@ -1,0 +1,5 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/icon_dark_sage" />
+    <foreground android:drawable="@drawable/ic_wardrobe_hanger" />
+    <monochrome android:drawable="@drawable/ic_wardrobe_hanger_monochrome" />
+</adaptive-icon>

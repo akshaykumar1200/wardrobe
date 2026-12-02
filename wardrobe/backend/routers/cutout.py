@@ -2,6 +2,7 @@ import asyncio
 import base64
 import hashlib
 import io
+import re
 import secrets
 import time
 
@@ -13,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from backend import flow_shot, product_shot
 from backend.auth import limiter
 from backend.config import settings
+from backend import flow_watch
 from backend.flatlay import generate_flatlay
 from backend.matting import subject_matte
 from backend.segmenter import extract_garments
@@ -36,6 +38,17 @@ def _check_cutout_key(x_cutout_key: str | None) -> None:
         raise HTTPException(401, "Invalid cut-out key")
 
 
+@router.get("/health")
+async def cutout_health(x_cutout_key: str | None = Header(None, alias="X-Cutout-Key")):
+    _check_cutout_key(x_cutout_key)
+    if not settings.FLOW_URL:
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc).isoformat()
+        return {"ai": "off", "reason": "Clean pictures are not set up on this laptop",
+                "since": now, "checked_at": now}
+    return flow_watch.latest_result() or await flow_watch.check()
+
+
 @router.post("")
 @limiter.limit("20/minute")
 async def cutout_photo(
@@ -45,6 +58,11 @@ async def cutout_photo(
 ):
     _check_cutout_key(x_cutout_key)
 
+    return await process_cutout(image)
+
+
+async def process_cutout(image: UploadFile) -> dict:
+    """Shared cut-out processing for the shared-key and native-app routes."""
     raw = await image.read()
     if not raw:
         raise HTTPException(400, "Empty upload file")
@@ -111,18 +129,46 @@ async def start_flatlay(
     request: Request,
     image: UploadFile = File(...),
     name: str = Form("garment"),
+    cutout_path: str | None = Form(None),
     x_cutout_key: str | None = Header(None, alias="X-Cutout-Key"),
 ):
-    """Starts Flow's clean picture for a cut-out the caller already has (a re-uploaded photo's saved piece)."""
+    """Starts Flow's clean picture for a piece the closet already has (a re-uploaded photo, or a piece
+    that never got one). With `cutout_path` it is sent to the website when done, and asking again for
+    the same piece reuses the picture already on its way."""
     _check_cutout_key(x_cutout_key)
+    if cutout_path is not None and not _valid_cutout_path(cutout_path):
+        raise HTTPException(400, "Bad cut-out path")
     raw = await image.read()
     if not raw:
         raise HTTPException(400, "Empty upload file")
     validate_image(raw, image.content_type or "image/png")   # size and type checks only:
-    shot_id = flow_shot.start(raw, name[:60])                # it returns RGB, and Flow needs the transparency
+    shot_id = flow_shot.start(raw, name[:60], cutout_path)   # it returns RGB, and Flow needs the transparency
     if shot_id is None:
         raise HTTPException(503, "Clean pictures are not set up on this laptop.")
     return {"flatlay_id": shot_id}
+
+
+# A garment image path the website stores: "<user uuid>/<folders>/<file>", e.g. "<uuid>/flats/<id>.png".
+CUTOUT_PATH = re.compile(r"[0-9a-f-]{36}(/[\w.-]+)+")
+
+
+def _valid_cutout_path(path: str) -> bool:
+    return bool(CUTOUT_PATH.fullmatch(path)) and ".." not in path
+
+
+@router.post("/flatlay/{shot_id}/deliver")
+async def deliver_flatlay(
+    shot_id: str,
+    cutout_path: str = Form(...),
+    x_cutout_key: str | None = Header(None, alias="X-Cutout-Key"),
+):
+    """The website says where it stored this piece's cut-out; the finished picture is sent there."""
+    _check_cutout_key(x_cutout_key)
+    if not _valid_cutout_path(cutout_path):
+        raise HTTPException(400, "Bad cut-out path")
+    if not flow_shot.deliver_to(shot_id, cutout_path):
+        raise HTTPException(404, "No such picture (it may have expired or the service restarted).")
+    return {"delivering": bool(settings.FLOW_CALLBACK_URL)}
 
 
 @router.get("/flatlay/{shot_id}")
@@ -174,9 +220,10 @@ async def _cut_out(img_clean: Image.Image) -> dict:
             width, height = crop.size
 
         # Flow takes minutes, so the website gets the cut-out now and fetches Flow's picture by this id.
+        # Every piece gets one, shoes and accessories too.
         shot_id = None
-        if flatlay_bytes is None and not item.get("drawn") and item.get("category") in ("topwear", "bottomwear", "other"):
-            shot_id = flow_shot.start(png, item["name"])
+        if flatlay_bytes is None and not item.get("drawn"):
+            shot_id = flow_shot.start(png, item["name"], urgent=True)   # a fresh upload goes first
 
         return {
             "flatlay_id": shot_id,

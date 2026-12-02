@@ -64,6 +64,8 @@ BACKGROUND_ID = 0
 PERSON_PART_IDS = (2, 11, 12, 13, 14, 15)   # hair, face, legs, arms
 MIN_PERSON_FRAC = 0.005
 MIN_PERSON_CONF = 0.65
+# Below this share of the person covered by the subject matte, the matte missed them.
+MATTE_MIN_PERSON_COVER = 0.3
 
 # Flat-lay fallback, used only when no person is present.
 FLATLAY_BORDER = 0.06     # frame edge sampled as "this is the surface"
@@ -595,6 +597,12 @@ def extract_garments(img: Image.Image, user_id: int, complete: bool = False) -> 
 
     # One matte for the whole photo, shared by every garment in it.
     subject = matting.subject_matte(work)
+    if subject is not None:
+        # The matte finds "the main subject"; in a mirror selfie in a busy shop it can find
+        # none (all ~0) and would erase every garment SegFormer found. Then trust SegFormer.
+        person = probs.argmax(axis=0) > 0          # anything that isn't background: body or clothes
+        if person.any() and float((subject[person] > 0.5).mean()) < MATTE_MIN_PERSON_COVER:
+            subject = None
 
     if complete:
         from backend import flatten
