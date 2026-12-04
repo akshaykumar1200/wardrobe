@@ -11,22 +11,38 @@ val supabaseProperties = Properties().apply {
     val configFile = rootProject.file("supabase.properties")
     if (configFile.exists()) configFile.inputStream().use(::load)
 }
+val keystoreProperties = Properties().apply {
+    val configFile = rootProject.file("keystore.properties")
+    if (configFile.exists()) configFile.inputStream().use(::load)
+}
 fun buildConfigValue(key: String): String = supabaseProperties.getProperty(key, "")
     .replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
     namespace = "com.digitalwardrobe.app"
-    compileSdk = 35
+    // Play requires target API 36 for new apps; the installed Android 16 platform is 36.1.
+    compileSdk = 36
+    compileSdkMinor = 1
 
     defaultConfig {
-        applicationId = "com.digitalwardrobe.app"
+        // "com.digitalwardrobe.app" is taken on Google Play; this id is permanent once published.
+        applicationId = "com.nonsenseoutfits.wardrobe"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 1
+        targetSdk = 36
+        versionCode = 2
         versionName = "1.0.0"
         buildConfigField("String", "SUPABASE_URL", "\"${buildConfigValue("SUPABASE_URL")}\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"${buildConfigValue("SUPABASE_PUBLISHABLE_KEY")}\"")
         buildConfigField("String", "SITE_URL", "\"${buildConfigValue("SITE_URL")}\"")
+    }
+
+    signingConfigs {
+        if (!keystoreProperties.isEmpty) create("upload") {
+            storeFile = file(keystoreProperties.getProperty("storeFile"))
+            storePassword = keystoreProperties.getProperty("storePassword")
+            keyAlias = keystoreProperties.getProperty("keyAlias")
+            keyPassword = keystoreProperties.getProperty("keyPassword")
+        }
     }
 
     buildTypes {
@@ -35,8 +51,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            // shortcut: signed with the debug key so it installs over the debug build; switch to the Play upload key before publishing.
-            signingConfig = signingConfigs.getByName("debug")
+            // The Play upload key when keystore.properties exists (git-ignored); else the debug key, for sideloaded test builds.
+            signingConfig = if (keystoreProperties.isEmpty) signingConfigs.getByName("debug") else signingConfigs.getByName("upload")
         }
     }
 
