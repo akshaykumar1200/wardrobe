@@ -687,7 +687,8 @@ private fun ClosetScreen(state: WardrobeState, vm: WardrobeViewModel, hasNoColou
     var selected by remember { mutableStateOf("all") }
     var search by remember { mutableStateOf("") }
     val aiStatus = state.aiStatus?.takeIf { it.status == "down" || it.status == "unreachable" }
-    var dismissedStatus by remember { mutableStateOf<String?>(null) }
+    val statusStore = AiPictureStatusStore(androidx.compose.ui.platform.LocalContext.current)
+    var dismissed by remember(aiStatus?.status) { mutableStateOf(statusStore.isDismissed()) }
     var accountMenu by remember { mutableStateOf(false) }
     // one scrolling grid, header as a full-width row, so landscape and small screens can reach the items
     LazyVerticalGrid(columns = GridCells.Adaptive(150.dp), modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -731,7 +732,7 @@ private fun ClosetScreen(state: WardrobeState, vm: WardrobeViewModel, hasNoColou
                 Text(calendar.calendar?.days?.firstOrNull { it.date == tomorrow }?.top?.name ?: "Plan an outfit  →", color = DarkSage, fontSize = 12.sp)
             }
         }
-        if (aiStatus != null && dismissedStatus != "${aiStatus.status}:${aiStatus.reason}") {
+        if (aiStatus != null && !dismissed) {
             Surface(
                 Modifier.fillMaxWidth().padding(top = 10.dp),
                 color = Color.White,
@@ -740,10 +741,10 @@ private fun ClosetScreen(state: WardrobeState, vm: WardrobeViewModel, hasNoColou
             ) {
                 Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "AI pictures are paused: ${aiStatus.reason?.takeIf(String::isNotBlank) ?: "Clean pictures are not being drawn right now."}",
+                        "AI pictures are paused. ${friendlyAiReason(aiStatus.reason)}",
                         Modifier.weight(1f), color = Danger, fontSize = 12.sp,
                     )
-                    TextButton(onClick = { dismissedStatus = "${aiStatus.status}:${aiStatus.reason}" }) {
+                    TextButton(onClick = { statusStore.dismiss(); dismissed = true }) {
                         Text("Dismiss", color = Danger, fontSize = 12.sp)
                     }
                 }

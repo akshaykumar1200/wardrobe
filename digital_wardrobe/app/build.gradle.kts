@@ -29,8 +29,8 @@ android {
         applicationId = "com.nonsenseoutfits.wardrobe"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.0.1"
         buildConfigField("String", "SUPABASE_URL", "\"${buildConfigValue("SUPABASE_URL")}\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"${buildConfigValue("SUPABASE_PUBLISHABLE_KEY")}\"")
         buildConfigField("String", "SITE_URL", "\"${buildConfigValue("SITE_URL")}\"")

@@ -26,13 +26,20 @@ fun aiStatusNotification(previous: String?, current: String, reason: String?): A
     current == "off" -> null
     current in DOWN_STATUSES && (previous == null || previous == "ok") -> AiStatusNotification(
         "AI pictures stopped",
-        reason?.takeIf(String::isNotBlank) ?: "Clean pictures are not being drawn right now.",
+        friendlyAiReason(reason),
     )
     previous in DOWN_STATUSES && current == "ok" -> AiStatusNotification("AI pictures are working again", "AI pictures are working again")
     else -> null
 }
 
 private val DOWN_STATUSES = setOf("down", "unreachable")
+
+/** The laptop reports the raw automation error ("Last pictures failed: locator.getAttribute: Timeout ..."); people get plain words. */
+fun friendlyAiReason(reason: String?): String = when {
+    reason.isNullOrBlank() -> "Clean pictures are not being drawn right now."
+    reason.startsWith("Last pictures failed") -> "The last pictures failed on the laptop. It keeps retrying, and new pieces still save."
+    else -> reason
+}
 
 class AiPictureMonitorWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
@@ -80,15 +87,22 @@ class AiPictureStatusStore(context: Context) {
 
     fun record(status: AiStatus): AiStatusNotification? {
         val notification = aiStatusNotification(preferences.getString(KEY_STATUS, null), status.status, status.reason)
-        preferences.edit().putString(KEY_STATUS, status.status).putString(KEY_REASON, status.reason)
-            .putString(KEY_SINCE, status.since).apply()
+        val edit = preferences.edit().putString(KEY_STATUS, status.status).putString(KEY_REASON, status.reason)
+            .putString(KEY_SINCE, status.since)
+        // A dismissed banner stays hidden for the rest of this outage; once pictures work again, the next outage shows.
+        if (status.status == "ok") edit.putBoolean(KEY_DISMISSED, false)
+        edit.apply()
         return notification
     }
+
+    fun isDismissed(): Boolean = preferences.getBoolean(KEY_DISMISSED, false)
+    fun dismiss() = preferences.edit().putBoolean(KEY_DISMISSED, true).apply()
 
     private companion object {
         const val KEY_STATUS = "status"
         const val KEY_REASON = "reason"
         const val KEY_SINCE = "since"
+        const val KEY_DISMISSED = "banner_dismissed"
     }
 }
 

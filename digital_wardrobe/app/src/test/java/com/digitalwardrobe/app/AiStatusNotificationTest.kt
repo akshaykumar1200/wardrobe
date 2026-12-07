@@ -25,6 +25,13 @@ class AiStatusNotificationTest {
         assertNull(aiStatusNotification("down", "off", null))
     }
 
+    @Test fun rawAutomationErrorsBecomePlainWords() {
+        val raw = "Last pictures failed: locator.getAttribute: Timeout 30000ms exceeded.\nCall log:"
+        assertEquals("The last pictures failed on the laptop. It keeps retrying, and new pieces still save.", friendlyAiReason(raw))
+        assertEquals(friendlyAiReason(raw), aiStatusNotification("ok", "down", raw)?.text)
+        assertEquals("The Flow app is not running", friendlyAiReason("The Flow app is not running"))
+    }
+
     @Test fun unreachableIsTreatedAsDown() {
         assertEquals(AiStatusNotification("AI pictures stopped", "Clean pictures are not being drawn right now."), aiStatusNotification("ok", "unreachable", null))
         assertEquals(AiStatusNotification("AI pictures are working again", "AI pictures are working again"), aiStatusNotification("unreachable", "ok", null))
