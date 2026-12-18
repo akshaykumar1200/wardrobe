@@ -39,6 +39,9 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
     private val auth = SupabaseAuth(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, client, application)
     private val api = AppApi(BuildConfig.SITE_URL, auth, client)
     val storage = Storage(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, client, auth)
+    fun createProfilePhotoViewModel() = ProfilePhotoViewModel(
+        com.digitalwardrobe.app.data.StorageProfilePhotoRepository(storage, getApplication()),
+    )
     fun createUploadRepository() = UploadRepository(
         LaptopApi(api, auth, { state.value.session ?: error("Please sign in again") }, getApplication()),
         api, storage, { state.value.session?.user?.id ?: error("Please sign in again") },

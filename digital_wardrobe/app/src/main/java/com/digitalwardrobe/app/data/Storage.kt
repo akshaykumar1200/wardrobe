@@ -20,7 +20,7 @@ class Storage(
     private data class Cached(val url: String, val expiresAt: Long)
     private val cache = ConcurrentHashMap<String, Cached>()
 
-    suspend fun upload(path: String, bytes: ByteArray, contentType: String, session: Session): Session = withContext(Dispatchers.IO) {
+    suspend fun upload(path: String, bytes: ByteArray, contentType: String, session: Session, upsert: Boolean = false): Session = withContext(Dispatchers.IO) {
         var current = auth?.freshSession(session) ?: session
         var retried = false
         while (true) {
@@ -29,7 +29,7 @@ class Storage(
                 .header("apikey", publishableKey)
                 .header("Authorization", "Bearer ${current.accessToken}")
                 .header("Content-Type", contentType)
-                .header("x-upsert", "false")
+                .header("x-upsert", if (upsert) "true" else "false")
                 .post(bytes.toRequestBody(contentType.toMediaType()))
                 .build()
             client.newCall(request).execute().use { response ->
@@ -44,6 +44,8 @@ class Storage(
         }
         @Suppress("UNREACHABLE_CODE") throw IllegalStateException("Unreachable")
     }
+
+    fun dropSignedUrl(path: String) { cache.remove(path) }
 
     suspend fun signedUrl(path: String, accessToken: String): String = withContext(Dispatchers.IO) {
         cache[path]?.takeIf { it.expiresAt > System.currentTimeMillis() }?.let { return@withContext it.url }
@@ -61,5 +63,15 @@ class Storage(
             cache[path] = Cached(absolute, System.currentTimeMillis() + 50 * 60 * 1000L)
             absolute
         }
+    }
+
+    suspend fun checkProfilePhoto(path: String, accessToken: String): ProfilePhotoCheck = try {
+        ProfilePhotoCheck.Present(signedUrl(path, accessToken))
+    } catch (error: ApiException) {
+        if ((error.statusCode == 400 || error.statusCode == 404) && error.message.contains("not found", ignoreCase = true)) {
+            ProfilePhotoCheck.Missing
+        } else ProfilePhotoCheck.Unknown
+    } catch (_: Exception) {
+        ProfilePhotoCheck.Unknown
     }
 }

@@ -20,12 +20,12 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.digitalwardrobe.app.data.*
 
-private val OutfitInk = Color(0xFF1C1E1A)
-private val OutfitMuted = Color(0xFF6E7269)
-private val OutfitLine = Color(0xFFE3E4DE)
-private val OutfitSage = Color(0xFF5C6B52)
-private val OutfitWash = Color(0xFFEDF0EA)
-private val OutfitDanger = Color(0xFF9C5B4E)
+private val OutfitInk = DwInk
+private val OutfitMuted = DwMuted
+private val OutfitLine = DwLine
+private val OutfitSage = DwAccent
+private val OutfitWash = DwWash
+private val OutfitDanger = DwDanger
 private val builderSlots = listOf("topwear" to "Top", "bottomwear" to "Bottom", "shoes" to "Shoes", "accessories" to "Accessory")
 
 @Composable
@@ -68,7 +68,7 @@ fun OutfitsScreen(vm: OutfitsViewModel, state: OutfitsState, wardrobeState: Ward
         }
 
         Text("Build an Outfit", Modifier.padding(top = 22.dp, bottom = 10.dp), color = OutfitInk, fontFamily = FontFamily.Serif, fontSize = 22.sp)
-        Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, OutfitLine)) {
+        Card(colors = CardDefaults.cardColors(containerColor = DwCard), shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, OutfitLine)) {
             Column(Modifier.padding(14.dp)) {
                 Text(if (state.selectedIds.isEmpty()) "Choose pieces from your closet. 2–8 garments score live." else "Selected pieces", color = OutfitMuted, fontSize = 12.sp)
                 val selectedItems = state.items.filter { it.id in state.selectedIds }
@@ -115,7 +115,7 @@ fun OutfitsScreen(vm: OutfitsViewModel, state: OutfitsState, wardrobeState: Ward
 
 @Composable
 private fun RecommendationCard(suggestion: OutfitSuggestion, state: WardrobeState, wardrobe: WardrobeViewModel, saving: Boolean, onOpen: () -> Unit, onSave: () -> Unit) {
-    Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp), border = androidx.compose.foundation.BorderStroke(1.dp, OutfitLine)) {
+    Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), colors = CardDefaults.cardColors(containerColor = DwCard), shape = RoundedCornerShape(16.dp), border = androidx.compose.foundation.BorderStroke(1.dp, OutfitLine)) {
         Column(Modifier.padding(13.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(suggestion.verdict.uppercase(), Modifier.background(OutfitWash, RoundedCornerShape(40.dp)).padding(horizontal = 11.dp, vertical = 6.dp), color = OutfitSage, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
@@ -138,7 +138,7 @@ private fun RecommendationCard(suggestion: OutfitSuggestion, state: WardrobeStat
 
 @Composable
 private fun SavedOutfitCard(outfit: OutfitDto, state: WardrobeState, wardrobe: WardrobeViewModel, deleting: Boolean, onDelete: () -> Unit) {
-    Card(Modifier.fillMaxWidth().padding(bottom = 9.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp), border = androidx.compose.foundation.BorderStroke(1.dp, OutfitLine)) {
+    Card(Modifier.fillMaxWidth().padding(bottom = 9.dp), colors = CardDefaults.cardColors(containerColor = DwCard), shape = RoundedCornerShape(15.dp), border = androidx.compose.foundation.BorderStroke(1.dp, OutfitLine)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(outfit.name, color = OutfitInk, fontSize = 16.sp, fontWeight = FontWeight.Medium)
@@ -165,7 +165,7 @@ private fun ScoreCard(score: OutfitScoreResult) {
 
 @Composable
 private fun EmptyCard(message: String, icon: String) {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp), border = androidx.compose.foundation.BorderStroke(1.dp, OutfitLine)) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = DwCard), shape = RoundedCornerShape(15.dp), border = androidx.compose.foundation.BorderStroke(1.dp, OutfitLine)) {
         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(icon, color = OutfitSage, fontSize = 24.sp)
             Text(message, Modifier.padding(top = 6.dp), color = OutfitMuted, fontSize = 13.sp)
@@ -175,7 +175,7 @@ private fun EmptyCard(message: String, icon: String) {
 
 @Composable
 private fun ErrorCard(message: String, retry: () -> Unit) {
-    Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(15.dp)).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth().background(DwCard, RoundedCornerShape(15.dp)).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(message, color = OutfitDanger, fontSize = 13.sp)
         TextButton(onClick = retry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retry", color = OutfitSage) }
     }

@@ -31,12 +31,12 @@ import com.digitalwardrobe.app.data.ClosetItem
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 
-private val AccountInk = Color(0xFF1C1E1A)
-private val AccountMuted = Color(0xFF6E7269)
-private val AccountSage = Color(0xFF5C6B52)
-private val AccountWash = Color(0xFFEDF0EA)
-private val AccountLine = Color(0xFFE3E4DE)
-private val AccountDanger = Color(0xFF9C5B4E)
+private val AccountInk = DwInk
+private val AccountMuted = DwMuted
+private val AccountSage = DwAccent
+private val AccountWash = DwWash
+private val AccountLine = DwLine
+private val AccountDanger = DwDanger
 
 @Composable
 fun WearLogScreen(
@@ -108,11 +108,11 @@ fun WearLogScreen(
         }
         wear.error?.let { Text(it, Modifier.padding(top = 12.dp), color = AccountDanger) }
         if (wear.loading) Box(Modifier.fillMaxWidth().padding(36.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = AccountSage) }
-        else if (wear.events.isEmpty()) Text("Nothing logged yet. Save an outfit and hit ✓ to record a wear day.", Modifier.fillMaxWidth().padding(top = 22.dp).background(Color.White, RoundedCornerShape(16.dp)).padding(18.dp), color = AccountMuted)
+        else if (wear.events.isEmpty()) Text("Nothing logged yet. Save an outfit and hit ✓ to record a wear day.", Modifier.fillMaxWidth().padding(top = 22.dp).background(DwCard, RoundedCornerShape(16.dp)).padding(18.dp), color = AccountMuted)
         else {
             Text("Recent wears", Modifier.padding(top = 24.dp, bottom = 8.dp), color = AccountInk, fontFamily = FontFamily.Serif, fontSize = 21.sp)
             wear.events.forEach { event ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(Color.White, RoundedCornerShape(16.dp)).padding(14.dp), verticalAlignment = Alignment.Top) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(DwCard, RoundedCornerShape(16.dp)).padding(14.dp), verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) { Text("▦", color = AccountSage); Text("  ${event.wornOn}", color = AccountInk, fontWeight = FontWeight.Medium) }
                         FlowRowCompat(event.items.map { it.name to it.available })
@@ -129,7 +129,7 @@ fun WearLogScreen(
 private fun FlowRowCompat(items: List<Pair<String, Boolean>>) {
     Column(Modifier.padding(top = 8.dp)) {
         items.chunked(2).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 5.dp)) {
-            row.forEach { (name, available) -> Surface(color = if (available) AccountWash else Color(0xFFF8ECE9), shape = RoundedCornerShape(50)) { Text(name, Modifier.padding(horizontal = 10.dp, vertical = 5.dp), color = if (available) AccountMuted else AccountDanger, fontSize = 11.sp) } }
+            row.forEach { (name, available) -> Surface(color = if (available) AccountWash else DwDangerWash, shape = RoundedCornerShape(50)) { Text(name, Modifier.padding(horizontal = 10.dp, vertical = 5.dp), color = if (available) AccountMuted else AccountDanger, fontSize = 11.sp) } }
         } }
     }
 }
@@ -142,7 +142,7 @@ private fun WearStatRow(item: ClosetItem, count: Int, lastWorn: String?, state: 
         val token = state.session?.accessToken
         if (path.isNotBlank() && token != null) signedUrl = runCatching { wardrobe.storage.signedUrl(path, token) }.getOrNull()
     }
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).background(Color.White, RoundedCornerShape(13.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).background(DwCard, RoundedCornerShape(13.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)).background(AccountWash), contentAlignment = Alignment.Center) {
             if (signedUrl != null) AsyncImage(signedUrl, item.name, Modifier.fillMaxSize()) else Text(item.name.take(1), color = AccountSage)
         }
@@ -166,7 +166,7 @@ fun ChangePasswordScreen(vm: ChangePasswordViewModel, onBack: () -> Unit) {
         PasswordField("Current password", current, { current = it })
         PasswordField("New password", next, { next = it }, "At least 10 characters")
         PasswordField("Confirm new password", confirmation, { confirmation = it })
-        state.error?.let { Text(it, Modifier.fillMaxWidth().padding(top = 12.dp).background(Color(0xFFF8ECE9), RoundedCornerShape(10.dp)).padding(12.dp), color = AccountDanger, fontSize = 13.sp) }
+        state.error?.let { Text(it, Modifier.fillMaxWidth().padding(top = 12.dp).background(DwDangerWash, RoundedCornerShape(10.dp)).padding(12.dp), color = AccountDanger, fontSize = 13.sp) }
         if (state.success) Text("Password updated", Modifier.padding(top = 12.dp), color = AccountSage, fontWeight = FontWeight.Medium)
         Button(onClick = { scope.launch { if (vm.submit(current, next, confirmation)) { current = ""; next = ""; confirmation = "" } } }, enabled = !state.saving && current.isNotBlank() && next.isNotBlank() && confirmation.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 18.dp).heightIn(min = 48.dp), colors = ButtonDefaults.buttonColors(containerColor = AccountSage)) { Text(if (state.saving) "Updating…" else "Update Password") }
     }

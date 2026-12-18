@@ -102,14 +102,14 @@ import java.time.format.TextStyle
 import java.util.Locale
 import android.app.TimePickerDialog
 
-private val Paper = Color(0xFFF7F7F4)
-private val Ink = Color(0xFF1C1E1A)
-private val Muted = Color(0xFF6E7269)
-private val Line = Color(0xFFE3E4DE)
-private val Sage = Color(0xFF7D8C71)
-private val DarkSage = Color(0xFF5C6B52)
-private val Wash = Color(0xFFEDF0EA)
-private val Danger = Color(0xFF9C5B4E)
+private val Paper = DwBackground
+private val Ink = DwInk
+private val Muted = DwMuted
+private val Line = DwLine
+private val Sage = DwAccent
+private val DarkSage = DwAccent
+private val Wash = DwWash
+private val Danger = DwDanger
 
 class MainActivity : ComponentActivity() {
     private lateinit var wardrobeViewModel: WardrobeViewModel
@@ -117,12 +117,14 @@ class MainActivity : ComponentActivity() {
     private lateinit var coloursViewModel: ColoursViewModel
     private lateinit var calendarViewModel: CalendarViewModel
     private lateinit var outfitsViewModel: OutfitsViewModel
+    private lateinit var profilePhotoViewModel: ProfilePhotoViewModel
     private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private lateinit var photoPicker: androidx.activity.result.ActivityResultLauncher<androidx.activity.result.PickVisualMediaRequest>
     private lateinit var cameraCapture: androidx.activity.result.ActivityResultLauncher<Uri>
     private var cameraFile: File? = null
     private var photoForColours = false
     private var photoForManual = false
+    private var photoForProfile = false
     private var manualPhotoBytes by mutableStateOf<ByteArray?>(null)
     private var pendingCalendarDate: String? = null
     private var previewUri by mutableStateOf<Uri?>(null)
@@ -157,14 +159,27 @@ class MainActivity : ComponentActivity() {
                 return OutfitsViewModel(wardrobeViewModel.createOutfitsRepository()) as T
             }
         })[OutfitsViewModel::class.java]
-        photoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(::processSelectedPhoto) }
+        profilePhotoViewModel = androidx.lifecycle.ViewModelProvider(this, object : androidx.lifecycle.ViewModelProvider.Factory {
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                @Suppress("UNCHECKED_CAST")
+                return wardrobeViewModel.createProfilePhotoViewModel() as T
+            }
+        })[ProfilePhotoViewModel::class.java]
+        photoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri == null) photoForProfile = false else processSelectedPhoto(uri)
+        }
         cameraCapture = registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
-            if (success) cameraFile?.let { processSelectedPhoto(Uri.fromFile(it), isFile = true) }
+            if (success) cameraFile?.let { processSelectedPhoto(Uri.fromFile(it), isFile = true) } else photoForProfile = false
         }
         wardrobeViewModel.handleAuthCallback(intent?.data)
         setContent {
             val vm = wardrobeViewModel
             val state by vm.state.collectAsState()
+            val profilePhotoState by profilePhotoViewModel.state.collectAsState()
+            LaunchedEffect(state.session?.user?.id) {
+                val session = state.session
+                if (session == null) profilePhotoViewModel.clear() else profilePhotoViewModel.check(session)
+            }
             LaunchedEffect(state.session?.user?.id, pendingCalendarDate) {
                 val date = pendingCalendarDate
                 if (date != null && state.session != null) { pendingCalendarDate = null; calendarViewModel.select(date); calendarViewModel.loadMonth(date.take(7), date) }
@@ -177,12 +192,16 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            MaterialTheme {
+            MaterialTheme(colorScheme = DwColorScheme) {
                 Surface(Modifier.fillMaxSize(), color = Paper) {
                     when {
                         state.loadingSession -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Sage) }
                         state.session == null -> SignInScreen(state, vm::signIn, ::openGoogleSignIn)
-                        else -> WardrobeHome(state, vm, uploadViewModel, coloursViewModel, calendarViewModel, outfitsViewModel, previewUri, manualPhotoBytes,
+                        state.session != null && (profilePhotoState.userId != state.session?.user?.id || !profilePhotoState.checked) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Sage) }
+                        profilePhotoState.prompt && state.session != null -> AddProfilePhotoScreen(profilePhotoState, profilePhotoViewModel,
+                            onTake = { selectProfilePhoto(); takePhoto(false) },
+                            onChoose = { selectProfilePhoto(); choosePhoto(false) })
+                        else -> WardrobeHome(state, vm, uploadViewModel, coloursViewModel, calendarViewModel, outfitsViewModel, profilePhotoViewModel, profilePhotoState, previewUri, manualPhotoBytes,
                             { colours -> choosePhoto(colours) }, { colours -> takePhoto(colours) },
                             { manualPhotoBytes = null; photoForManual = true; choosePhoto(false) },
                             { manualPhotoBytes = null; photoForManual = true; takePhoto(false) },
@@ -249,37 +268,69 @@ class MainActivity : ComponentActivity() {
         cameraCapture.launch(uri)
     }
 
+    private fun selectProfilePhoto() { photoForProfile = true; photoForColours = false; photoForManual = false }
+
     private fun processSelectedPhoto(uri: Uri, isFile: Boolean = false) {
         val forColours = photoForColours
         val forManual = photoForManual
-        if (!forColours && !forManual) previewUri = uri
+        val forProfile = photoForProfile
+        if (!forColours && !forManual && !forProfile) previewUri = uri
         lifecycleScope.launch {
             runCatching {
                 val length = if (isFile) cameraFile?.length() ?: 0L else contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
                     if (cursor.moveToFirst()) cursor.getLong(0) else -1L
                 } ?: -1L
-                if (!forColours && !UploadViewModel.isImageUnderLimit(length) && length >= 0) throw IllegalArgumentException(UploadViewModel.IMAGE_TOO_LARGE_MESSAGE)
+                if (!forColours && !forProfile && !UploadViewModel.isImageUnderLimit(length) && length >= 0) throw IllegalArgumentException(UploadViewModel.IMAGE_TOO_LARGE_MESSAGE)
                 val bytes = withContext(Dispatchers.IO) {
                     try {
                         if (isFile) cameraFile?.readBytes() ?: error("Could not read this photo")
                         else contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read this photo")
                     } finally {
-                        if (forColours && isFile) cameraFile?.delete()
+                        if ((forColours || forProfile) && isFile) cameraFile?.delete()
                     }
                 }
-                if (!forColours && !UploadViewModel.isImageUnderLimit(bytes.size.toLong())) throw IllegalArgumentException(UploadViewModel.IMAGE_TOO_LARGE_MESSAGE)
-                val jpeg = withContext(Dispatchers.Default) { wardrobeViewModel.downsizePhoto(bytes, if (forColours) 1024 else 1280) }
+                if (!forColours && !forProfile && !UploadViewModel.isImageUnderLimit(bytes.size.toLong())) throw IllegalArgumentException(UploadViewModel.IMAGE_TOO_LARGE_MESSAGE)
+                val jpeg = withContext(Dispatchers.Default) { wardrobeViewModel.downsizePhoto(bytes, if (forProfile) 512 else if (forColours) 1024 else 1280) }
                 val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                 val small = UploadViewModel.isPhotoTooSmall(bounds.outWidth, bounds.outHeight)
-                if (forColours) coloursViewModel.analyze(jpeg) else if (forManual) manualPhotoBytes = jpeg
+                if (forProfile) wardrobeViewModel.state.value.session?.let { profilePhotoViewModel.choosePhoto(it, jpeg) }
+                else if (forColours) coloursViewModel.analyze(jpeg) else if (forManual) manualPhotoBytes = jpeg
                 else if (small) smallPhoto = jpeg to "${bounds.outWidth}×${bounds.outHeight}" else uploadViewModel.prepare(jpeg)
             }.onFailure {
                 val message = it.message ?: "Could not open this photo"
-                if (forColours) coloursViewModel.showError(message) else if (!forManual) uploadViewModel.showError(message)
+                if (forColours) coloursViewModel.showError(message) else if (!forManual && !forProfile) uploadViewModel.showError(message)
             }
         }
         photoForManual = false
+        photoForProfile = false
+    }
+}
+
+@Composable
+private fun AddProfilePhotoScreen(state: ProfilePhotoState, vm: ProfilePhotoViewModel, onTake: () -> Unit, onChoose: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().background(DwBackground).padding(horizontal = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("Add your photo", fontFamily = FontFamily.Serif, fontSize = 30.sp, color = DwInk)
+        Text("It becomes your profile picture. You can change it any time from Account.", Modifier.padding(top = 10.dp), color = DwMuted,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 14.sp)
+        val photo = state.localImage ?: state.imageUrl
+        Box(Modifier.padding(top = 26.dp).size(160.dp).clip(CircleShape).background(DwCard), contentAlignment = Alignment.Center) {
+            if (photo != null) AsyncImage(photo, "Profile photo preview", Modifier.fillMaxSize().clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            else Text("Photo", color = DwMuted)
+        }
+        Button(onClick = onTake, modifier = Modifier.fillMaxWidth().padding(top = 28.dp), colors = ButtonDefaults.buttonColors(containerColor = DwAccent), shape = RoundedCornerShape(13.dp)) {
+            Text("Take a photo", color = DwOnAccent)
+        }
+        OutlinedButton(onClick = onChoose, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), border = BorderStroke(1.dp, DwLine), shape = RoundedCornerShape(13.dp)) {
+            Text("Choose from gallery", color = DwInk)
+        }
+        TextButton(onClick = { if (state.changing) vm.cancelChange() else vm.skip() }, modifier = Modifier.padding(top = 4.dp)) {
+            Text(if (state.changing) "Cancel" else "Skip for now", color = DwMuted)
+        }
     }
 }
 
@@ -291,6 +342,8 @@ private fun WardrobeHome(
     coloursVm: ColoursViewModel,
     calendarVm: CalendarViewModel,
     outfitsVm: OutfitsViewModel,
+    profilePhotoVm: ProfilePhotoViewModel,
+    profilePhotoState: ProfilePhotoState,
     previewUri: Uri?,
     manualPhoto: ByteArray?,
     choosePhoto: (Boolean) -> Unit,
@@ -338,10 +391,11 @@ private fun WardrobeHome(
                     onPickPhoto = pickManualPhoto,
                     onTakePhoto = takeManualPhoto,
                     onCancel = { addingManual = false; clearManualPhoto() }, onAdded = { addingManual = false; clearManualPhoto() })
-                else ClosetScreen(state, wardrobe, coloursState is ColoursState.Empty, calendarState,
+                else ClosetScreen(state, wardrobe, coloursState is ColoursState.Empty, calendarState, profilePhotoState,
                     onCalendar = { date -> calendarVm.select(date); tab = "calendar" }, onWorn = { calendarVm.markWorn(LocalDate.now().toString()) }, onUndoWorn = calendarVm::undoWorn,
                     onAdd = { addingManual = true }, onOpenItem = { selectedItem = it }, onColours = { tab = "colours" },
-                    onWearLog = { tab = "wears" }, onPassword = { tab = "password" })
+                    onWearLog = { tab = "wears" }, onPassword = { tab = "password" }, onChangeProfilePhoto = profilePhotoVm::changePhoto,
+                    onRetryProfilePhoto = { state.session?.let(profilePhotoVm::retry) })
                 "wears" -> WearLogScreen(state, wardrobe, wearVm) { tab = "closet" }
                 "password" -> ChangePasswordScreen(passwordVm) { tab = "closet" }
                 "calendar" -> CalendarScreen(calendarState, calendarVm, state, wardrobe,
@@ -354,7 +408,7 @@ private fun WardrobeHome(
                     { choosePhoto(false) }, { takePhoto(false) }) { tab = "closet" }
             }
         }
-        NavigationBar(containerColor = Color.White) {
+        NavigationBar(containerColor = DwCard) {
             NavigationBarItem(selected = tab == "closet", onClick = { tab = "closet" }, icon = { Text("◻") }, label = { Text("Closet") })
             NavigationBarItem(selected = tab == "upload", onClick = { tab = "upload" }, icon = { Text("＋") }, label = { Text("Upload") })
             NavigationBarItem(selected = tab == "calendar", onClick = { tab = "calendar" }, icon = { Text("▦") }, label = { Text("Calendar") })
@@ -445,7 +499,7 @@ private fun CandidateCard(candidate: JsonObject, index: Int, wardrobeVm: Wardrob
     var imageUrl by remember(path) { mutableStateOf<String?>(null) }
     var categoryMenu by remember { mutableStateOf(false) }
     LaunchedEffect(path, token) { if (path.isNotBlank() && token != null) imageUrl = runCatching { wardrobeVm.storage.signedUrl(path, token) }.getOrNull() }
-    Surface(Modifier.fillMaxWidth().padding(vertical = 7.dp), color = Color.White, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Line)) {
+    Surface(Modifier.fillMaxWidth().padding(vertical = 7.dp), color = DwCard, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Line)) {
         Column(Modifier.padding(12.dp)) {
             Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(12.dp)).background(Wash), contentAlignment = Alignment.Center) {
                 if (imageUrl != null) AsyncImage(imageUrl, candidate.stringValue("name"), Modifier.fillMaxSize())
@@ -475,7 +529,7 @@ private fun ExistingPieceCard(candidate: JsonObject, wardrobeVm: WardrobeViewMod
     val path = candidate.stringValue("completedPath") ?: candidate.stringValue("cutoutPath") ?: candidate.stringValue("imagePath").orEmpty()
     var imageUrl by remember(path) { mutableStateOf<String?>(null) }
     LaunchedEffect(path, token) { if (path.isNotBlank() && token != null) imageUrl = runCatching { wardrobeVm.storage.signedUrl(path, token) }.getOrNull() }
-    Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp), color = Color.White, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Line)) {
+    Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp), color = DwCard, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Line)) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (imageUrl != null) AsyncImage(imageUrl, candidate.stringValue("name"), Modifier.size(68.dp).clip(RoundedCornerShape(10.dp)))
             Column(Modifier.padding(start = 12.dp)) {
@@ -527,7 +581,7 @@ private fun SignInScreen(state: WardrobeState, onSignIn: (String, String) -> Uni
         Spacer(Modifier.height(22.dp))
         Button(onClick = { onSignIn(email, password) }, enabled = !state.busy && email.isNotBlank() && password.isNotBlank(),
             modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = DarkSage)) {
-            if (state.busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp) else Text("Sign in", fontSize = 16.sp)
+            if (state.busy) CircularProgressIndicator(Modifier.size(20.dp), color = DwOnAccent, strokeWidth = 2.dp) else Text("Sign in", fontSize = 16.sp)
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -536,7 +590,7 @@ private fun SignInScreen(state: WardrobeState, onSignIn: (String, String) -> Uni
             HorizontalDivider(Modifier.weight(1f), color = Line)
         }
         Spacer(Modifier.height(12.dp))
-        OutlinedButton(onClick = onGoogleSignIn, enabled = !state.busy, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Line), colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White, contentColor = Ink)) {
+        OutlinedButton(onClick = onGoogleSignIn, enabled = !state.busy, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Line), colors = ButtonDefaults.outlinedButtonColors(containerColor = DwCard, contentColor = Ink)) {
             if (state.busy) CircularProgressIndicator(Modifier.size(18.dp), color = Sage, strokeWidth = 2.dp) else Text("Continue with Google", color = Ink, fontSize = 14.sp)
         }
     }
@@ -575,7 +629,7 @@ private fun ColoursScreen(
             }
             is ColoursState.Result -> {
                 val profile = state.profile
-                Surface(Modifier.fillMaxWidth().padding(top = 22.dp), color = Color.White, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Line)) {
+                Surface(Modifier.fillMaxWidth().padding(top = 22.dp), color = DwCard, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Line)) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(42.dp).clip(CircleShape).background(parseColor(profile.skinHex)))
                         Column(Modifier.padding(start = 12.dp)) {
@@ -616,7 +670,7 @@ private fun ColoursScreen(
 
 @Composable
 private fun ShopSuggestionCard(suggestion: ShopSuggestion, onOpenUrl: (String) -> Unit) {
-    Surface(Modifier.fillMaxWidth().padding(top = 10.dp), color = Color.White, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Line)) {
+    Surface(Modifier.fillMaxWidth().padding(top = 10.dp), color = DwCard, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Line)) {
         Column(Modifier.padding(13.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(38.dp).clip(CircleShape).background(parseColor(suggestion.hex)))
@@ -668,7 +722,7 @@ private fun ColourFitItem(item: ClosetItem, state: WardrobeState, vm: WardrobeVi
         val token = state.session?.accessToken
         if (path.isNotBlank() && token != null) imageUrl = runCatching { vm.storage.signedUrl(path, token) }.getOrNull()
     }
-    Surface(Modifier.fillMaxWidth().padding(vertical = 5.dp), color = Color.White, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Line)) {
+    Surface(Modifier.fillMaxWidth().padding(vertical = 5.dp), color = DwCard, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Line)) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (imageUrl != null) AsyncImage(imageUrl, item.name, Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)))
             else Box(Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)).background(Wash), contentAlignment = Alignment.Center) { Text(item.name.take(1), color = Sage, fontSize = 24.sp) }
@@ -681,9 +735,9 @@ private fun ColourFitItem(item: ClosetItem, state: WardrobeState, vm: WardrobeVi
 }
 
 @Composable
-private fun ClosetScreen(state: WardrobeState, vm: WardrobeViewModel, hasNoColourProfile: Boolean, calendar: CalendarState,
+private fun ClosetScreen(state: WardrobeState, vm: WardrobeViewModel, hasNoColourProfile: Boolean, calendar: CalendarState, profilePhoto: ProfilePhotoState,
     onCalendar: (String) -> Unit, onWorn: () -> Unit, onUndoWorn: () -> Unit, onAdd: () -> Unit, onOpenItem: (ClosetItem) -> Unit, onColours: () -> Unit,
-    onWearLog: () -> Unit, onPassword: () -> Unit) {
+    onWearLog: () -> Unit, onPassword: () -> Unit, onChangeProfilePhoto: () -> Unit, onRetryProfilePhoto: () -> Unit) {
     var selected by remember { mutableStateOf("all") }
     var search by remember { mutableStateOf("") }
     val aiStatus = state.aiStatus?.takeIf { it.status == "down" || it.status == "unreachable" }
@@ -700,8 +754,18 @@ private fun ClosetScreen(state: WardrobeState, vm: WardrobeViewModel, hasNoColou
             }
             TextButton(onClick = vm::refresh, modifier = Modifier.heightIn(min = 48.dp)) { Text("Refresh", color = DarkSage) }
             Box {
-                TextButton(onClick = { accountMenu = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Account ▾", color = DarkSage) }
+                TextButton(onClick = { accountMenu = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val photo = profilePhoto.localImage ?: profilePhoto.imageUrl
+                        if (photo != null) AsyncImage(photo, "Profile photo", Modifier.size(40.dp).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                        else Box(Modifier.size(40.dp).clip(CircleShape).background(DwWash), contentAlignment = Alignment.Center) {
+                            Text(state.session?.user?.email?.firstOrNull()?.uppercase() ?: "?", color = DwInk, fontWeight = FontWeight.SemiBold)
+                        }
+                        Text("Account ▾", Modifier.padding(start = 8.dp), color = DarkSage)
+                    }
+                }
                 DropdownMenu(expanded = accountMenu, onDismissRequest = { accountMenu = false }) {
+                    DropdownMenuItem(text = { Text("Change profile photo") }, onClick = { accountMenu = false; onChangeProfilePhoto() })
                     DropdownMenuItem(text = { Text("Wear log") }, onClick = { accountMenu = false; onWearLog() })
                     DropdownMenuItem(text = { Text("Change password") }, onClick = { accountMenu = false; onPassword() })
                     DropdownMenuItem(text = { Text("Sign out") }, onClick = { accountMenu = false; vm.signOut() })
@@ -709,10 +773,14 @@ private fun ClosetScreen(state: WardrobeState, vm: WardrobeViewModel, hasNoColou
             }
         }
         HorizontalDivider(color = Line)
+        if (profilePhoto.uploadError) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Couldn't save your profile photo.", Modifier.weight(1f), color = DwDanger, fontSize = 12.sp)
+            TextButton(onClick = onRetryProfilePhoto) { Text("Try again", color = DwAccent) }
+        }
         val today = LocalDate.now().toString()
         val todayPlan = calendar.calendar?.days?.firstOrNull { it.date == today }
         if (todayPlan?.top != null && todayPlan.bottom != null) {
-            Surface(Modifier.fillMaxWidth().padding(top = 12.dp), color = Color.White, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Line)) {
+            Surface(Modifier.fillMaxWidth().padding(top = 12.dp), color = DwCard, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Line)) {
                 Column(Modifier.padding(14.dp)) {
                     Text("TODAY'S OUTFIT", color = Sage, fontSize = 10.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.SemiBold)
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -735,17 +803,17 @@ private fun ClosetScreen(state: WardrobeState, vm: WardrobeViewModel, hasNoColou
         if (aiStatus != null && !dismissed) {
             Surface(
                 Modifier.fillMaxWidth().padding(top = 10.dp),
-                color = Color.White,
+                color = DwWarningWash,
                 shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, Line),
+                border = BorderStroke(1.dp, DwWarning),
             ) {
                 Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "AI pictures are paused. ${friendlyAiReason(aiStatus.reason)}",
-                        Modifier.weight(1f), color = Danger, fontSize = 12.sp,
+                        Modifier.weight(1f), color = DwWarning, fontSize = 12.sp,
                     )
                     TextButton(onClick = { statusStore.dismiss(); dismissed = true }) {
-                        Text("Dismiss", color = Danger, fontSize = 12.sp)
+                        Text("Dismiss", color = DwWarning, fontSize = 12.sp)
                     }
                 }
             }
@@ -764,7 +832,7 @@ private fun ClosetScreen(state: WardrobeState, vm: WardrobeViewModel, hasNoColou
                 val (key, label) = categories[index]
                 val active = selected == key
                 Surface(onClick = { selected = key; vm.selectCategory(key) }, shape = CircleShape,
-                    color = if (active) Wash else Color.White, border = BorderStroke(1.dp, if (active) Sage else Line)) {
+                    color = if (active) Wash else DwCard, border = BorderStroke(1.dp, if (active) Sage else Line)) {
                     Text(label, Modifier.padding(horizontal = 14.dp, vertical = 9.dp), color = if (active) DarkSage else Muted, fontSize = 13.sp)
                 }
             }
@@ -794,12 +862,12 @@ private fun ClosetCard(item: ClosetItem, state: WardrobeState, vm: WardrobeViewM
         val token = state.session?.accessToken
         if (path.isNotBlank() && token != null) imageUrl = runCatching { vm.storage.signedUrl(path, token) }.getOrNull()
     }
-    Surface(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp), color = Color.White, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Line)) {
+    Surface(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp), color = DwCard, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, Line)) {
         Column {
             Box(Modifier.fillMaxWidth().aspectRatio(0.86f).background(Wash), contentAlignment = Alignment.Center) {
                 if (imageUrl != null) AsyncImage(model = imageUrl, contentDescription = item.name, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)))
                 else Text(item.name.firstOrNull()?.uppercase() ?: "?", color = Sage, fontFamily = FontFamily.Serif, fontSize = 42.sp)
-                if (!item.completedPath.isNullOrBlank()) Surface(Modifier.align(Alignment.TopStart).padding(8.dp), color = Color.White.copy(alpha = 0.92f), shape = RoundedCornerShape(6.dp)) {
+                if (!item.completedPath.isNullOrBlank()) Surface(Modifier.align(Alignment.TopStart).padding(8.dp), color = DwCard.copy(alpha = 0.92f), shape = RoundedCornerShape(6.dp)) {
                     Text("AI-COMPLETED", Modifier.padding(horizontal = 7.dp, vertical = 4.dp), fontSize = 8.sp, letterSpacing = 1.sp, color = DarkSage, fontWeight = FontWeight.SemiBold)
                 }
                 if (item.colourFit == "suits") Surface(Modifier.align(Alignment.TopEnd).padding(8.dp), color = Wash.copy(alpha = 0.96f), shape = RoundedCornerShape(7.dp)) {
@@ -870,7 +938,7 @@ private fun CalendarScreen(state: CalendarState, vm: CalendarViewModel, wardrobe
             }
             Button(onClick = { mode = "week"; vm.loadWeek() }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), colors = ButtonDefaults.buttonColors(containerColor = DarkSage), shape = RoundedCornerShape(12.dp)) { Text("Plan my week") }
             val selected = state.calendar?.days?.firstOrNull { it.date == state.selectedDate }
-            if (selected != null) Surface(Modifier.fillMaxWidth().padding(top = 12.dp), color = Color.White, shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, Line)) {
+            if (selected != null) Surface(Modifier.fillMaxWidth().padding(top = 12.dp), color = DwCard, shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, Line)) {
                 Column(Modifier.padding(14.dp)) {
                     Text(LocalDate.parse(selected.date).dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault()).uppercase(), color = Sage, fontSize = 10.sp, letterSpacing = 1.3.sp)
                     Text(selected.date, color = Ink, fontFamily = FontFamily.Serif, fontSize = 19.sp)
@@ -898,7 +966,7 @@ private fun CalendarScreen(state: CalendarState, vm: CalendarViewModel, wardrobe
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { TextButton(onClick = vm::clearDay) { Text("Clear", color = Danger) } }
             } else {
                 Text("Choose a ${pickSlot?.replaceFirstChar(Char::uppercase)}", fontFamily = FontFamily.Serif, fontSize = 20.sp, color = Ink)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) { listOf("all" to "All", "suits" to "Suits you", "not_worn" to "Not worn lately").forEach { (key, title) -> Surface(onClick = { filter = key }, shape = CircleShape, color = if (filter == key) Wash else Color.White, border = BorderStroke(1.dp, Line)) { Text(title, Modifier.padding(horizontal = 10.dp, vertical = 7.dp), color = DarkSage, fontSize = 11.sp) } } }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) { listOf("all" to "All", "suits" to "Suits you", "not_worn" to "Not worn lately").forEach { (key, title) -> Surface(onClick = { filter = key }, shape = CircleShape, color = if (filter == key) Wash else DwCard, border = BorderStroke(1.dp, Line)) { Text(title, Modifier.padding(horizontal = 10.dp, vertical = 7.dp), color = DarkSage, fontSize = 11.sp) } } }
                 val cat = when(pickSlot) { "top" -> "topwear"; "bottom" -> "bottomwear"; "shoes" -> "shoes"; else -> "accessories" }
                 val availableClosetItems = closetItems.filter { item ->
                     val planned = state.calendar?.days?.any { it.date != day.date && listOf(it.top?.id, it.bottom?.id, it.shoes?.id, it.accessory?.id).contains(item.id) } == true
@@ -930,18 +998,18 @@ private fun CalendarScreen(state: CalendarState, vm: CalendarViewModel, wardrobe
                     val selected = weekMode == choice
                     Surface(
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp).selectable(selected = selected, role = Role.RadioButton, onClick = { vm.setWeekMode(choice) }),
-                        shape = RoundedCornerShape(12.dp), color = if (selected) DarkSage else Color.White,
+                        shape = RoundedCornerShape(12.dp), color = if (selected) DarkSage else DwCard,
                         border = BorderStroke(1.dp, if (selected) DarkSage else Line)
                     ) {
                         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                            Text(title, color = if (selected) Color.White else DarkSage, fontSize = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 13.sp)
+                            Text(title, color = if (selected) DwOnAccent else DarkSage, fontSize = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 13.sp)
                         }
                     }
                 }
             }
             state.notice?.let { Text(it, Modifier.padding(top = 8.dp), color = Muted, fontSize = 11.sp) }
             state.week.forEachIndexed { i, d ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(Color.White, RoundedCornerShape(12.dp)).padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(DwCard, RoundedCornerShape(12.dp)).padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(LocalDate.parse(d.date).dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()), Modifier.width(42.dp), color = DarkSage, fontSize = 12.sp)
                     listOfNotNull(d.top, d.bottom, d.shoes).take(2).forEach { CalendarThumb(it, wardrobe, wardrobeVm, Modifier.size(46.dp).padding(end = 4.dp)) }
                     Column(Modifier.weight(1f)) {
@@ -975,7 +1043,7 @@ private fun formatReminderTime(hour: Int, minute: Int): String {
 @Composable
 private fun PlannerSlot(label: String, item: com.digitalwardrobe.app.data.CalendarItem?, slot: String, state: CalendarState, wardrobe: WardrobeState, wardrobeVm: WardrobeViewModel, change: () -> Unit, vm: CalendarViewModel, suggested: Boolean = false) {
     val chosen = item ?: if (suggested) state.suggestion?.let { if (slot == "shoes") it.shoes else it.accessory } else null
-    Surface(Modifier.fillMaxWidth().padding(top = 7.dp), color = Color.White, shape = RoundedCornerShape(13.dp), border = BorderStroke(1.dp, Line)) {
+    Surface(Modifier.fillMaxWidth().padding(top = 7.dp), color = DwCard, shape = RoundedCornerShape(13.dp), border = BorderStroke(1.dp, Line)) {
         Row(Modifier.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
             if (chosen != null) CalendarThumb(chosen, wardrobe, wardrobeVm, Modifier.size(54.dp)) else Box(Modifier.size(54.dp).clip(RoundedCornerShape(9.dp)).background(Wash), contentAlignment = Alignment.Center) { Text(label.take(1), color = Sage) }
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) { Text(label.uppercase(), color = Muted, fontSize = 9.sp, letterSpacing = 1.sp); Text(chosen?.name ?: "Choose ${label.lowercase()}", color = Ink, fontSize = 13.sp) }
@@ -990,7 +1058,7 @@ private fun PlannerSlot(label: String, item: com.digitalwardrobe.app.data.Calend
 
 @Composable private fun Label(value: String) { Text(value, color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.SemiBold) }
 @Composable private fun fieldColors() = TextFieldDefaults.colors(
-    focusedContainerColor = Color.White, unfocusedContainerColor = Color.White,
+    focusedContainerColor = DwCard, unfocusedContainerColor = DwCard,
     focusedIndicatorColor = Sage, unfocusedIndicatorColor = Line,
     focusedTextColor = Ink, unfocusedTextColor = Ink, cursorColor = Sage,
 )

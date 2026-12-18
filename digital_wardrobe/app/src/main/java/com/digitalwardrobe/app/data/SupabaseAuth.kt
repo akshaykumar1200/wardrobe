@@ -99,5 +99,5 @@ class SupabaseAuth(
 internal fun okhttp3.Response.errorText(): String = body?.string()?.let(::errorMessage).orEmpty().ifBlank { "Request failed" }
 internal fun errorMessage(body: String): String = try {
     val obj = appJson.parseToJsonElement(body).jsonObject
-    obj["error_description"]?.toString()?.trim('"') ?: obj["msg"]?.toString()?.trim('"') ?: obj["error"]?.toString()?.trim('"') ?: "Request failed"
+    obj["error_description"]?.toString()?.trim('"') ?: obj["msg"]?.toString()?.trim('"') ?: obj["message"]?.toString()?.trim('"') ?: obj["error"]?.toString()?.trim('"') ?: "Request failed"
 } catch (_: Exception) { body.ifBlank { "Request failed" } }

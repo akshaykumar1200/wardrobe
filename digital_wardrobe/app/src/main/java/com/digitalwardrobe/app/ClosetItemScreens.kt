@@ -22,11 +22,11 @@ import com.digitalwardrobe.app.data.ManualItemInput
 import kotlinx.coroutines.launch
 
 private val closetCategories = listOf("topwear", "bottomwear", "shoes", "accessories", "other")
-private val closetInk = Color(0xFF1C1E1A)
-private val closetMuted = Color(0xFF6E7269)
-private val closetSage = Color(0xFF5C6B52)
-private val closetWash = Color(0xFFEDF0EA)
-private val closetDanger = Color(0xFF9C5B4E)
+private val closetInk = DwInk
+private val closetMuted = DwMuted
+private val closetSage = DwAccent
+private val closetWash = DwWash
+private val closetDanger = DwDanger
 private val colorChoices = listOf("#7d8c71", "#202124", "#ffffff", "#808080", "#c62828", "#ef6c00", "#f9a825", "#2e7d32", "#00897b", "#1565c0", "#6a1b9a", "#8d6e63", "#f8bbd0", "#90caf9", "#d7ccc8")
 
 @Composable
@@ -52,7 +52,7 @@ fun ClosetItemPicker(
     onSelect: (ClosetItem) -> Unit,
 ) {
     items.forEach { item ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Color.White, RoundedCornerShape(12.dp)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(DwCard, RoundedCornerShape(12.dp)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             ClosetPhoto(item.completedPath?.takeIf(String::isNotBlank) ?: item.imagePath, item.name, wardrobe, state,
                 Modifier.size(54.dp).clip(RoundedCornerShape(9.dp)))
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {

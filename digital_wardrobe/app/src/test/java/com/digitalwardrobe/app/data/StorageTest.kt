@@ -38,4 +38,25 @@ class StorageTest {
             assertArrayEquals(byteArrayOf(1, 2, 3), request.body.readByteArray())
         } finally { server.shutdown() }
     }
+
+    @Test fun avatarUploadUsesUpsertHeader() = runTest {
+        val server = MockWebServer().apply { start() }
+        try {
+            server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+            val storage = Storage(server.url("/").toString().trimEnd('/'), "public-key")
+            storage.upload("user-1/profile/avatar.jpg", byteArrayOf(4, 5), "image/jpeg", Session("token", "refresh", 3600, User("user-1")), upsert = true)
+            val request = server.takeRequest()
+            assertEquals("/storage/v1/object/garments/user-1/profile/avatar.jpg", request.path)
+            assertEquals("true", request.getHeader("x-upsert"))
+        } finally { server.shutdown() }
+    }
+
+    @Test fun profilePhotoSignedUrlNotFoundMapsToMissing() = runTest {
+        val server = MockWebServer().apply { start() }
+        try {
+            server.enqueue(MockResponse().setResponseCode(404).setBody("""{"message":"Object not found"}"""))
+            val storage = Storage(server.url("/").toString().trimEnd('/'), "public-key")
+            assertEquals(ProfilePhotoCheck.Missing, storage.checkProfilePhoto("user-1/profile/avatar.jpg", "token"))
+        } finally { server.shutdown() }
+    }
 }
