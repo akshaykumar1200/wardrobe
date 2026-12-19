@@ -74,7 +74,7 @@ fun OutfitsScreen(vm: OutfitsViewModel, state: OutfitsState, wardrobeState: Ward
                 val selectedItems = state.items.filter { it.id in state.selectedIds }
                 selectedItems.forEach { item ->
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutfitThumb(item.imagePath, item.name, wardrobeState, wardrobe, Modifier.size(38.dp))
+                        OutfitThumb(item.id, item.imagePath, item.name, wardrobeState, wardrobe, Modifier.size(38.dp))
                         Text(item.name, Modifier.weight(1f).padding(horizontal = 9.dp), color = OutfitInk, fontSize = 13.sp)
                         TextButton(onClick = { vm.pickPiece(item.id) }, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Remove ${item.name}" }) { Text("Remove", color = OutfitDanger, fontSize = 12.sp) }
                     }
@@ -123,7 +123,7 @@ private fun RecommendationCard(suggestion: OutfitSuggestion, state: WardrobeStat
             }
             suggestion.items.forEach { item ->
                 Row(Modifier.padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutfitThumb(item.imagePath.orEmpty(), item.name, state, wardrobe, Modifier.size(42.dp))
+                    OutfitThumb(item.id, item.imagePath.orEmpty(), item.name, state, wardrobe, Modifier.size(42.dp))
                     Column(Modifier.padding(start = 9.dp)) { Text(item.name, color = OutfitInk, fontSize = 13.sp); Text(item.category.replaceFirstChar(Char::uppercase), color = OutfitMuted, fontSize = 11.sp) }
                 }
             }
@@ -143,7 +143,7 @@ private fun SavedOutfitCard(outfit: OutfitDto, state: WardrobeState, wardrobe: W
             Column(Modifier.weight(1f)) {
                 Text(outfit.name, color = OutfitInk, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 Row(Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    outfit.items.take(4).forEach { item -> OutfitThumb(item.imagePath.orEmpty(), if (item.available) item.name else "${item.name} (unavailable)", state, wardrobe, Modifier.size(48.dp)) }
+                    outfit.items.take(4).forEach { item -> OutfitThumb(item.itemId, item.imagePath.orEmpty(), if (item.available) item.name else "${item.name} (unavailable)", state, wardrobe, Modifier.size(48.dp)) }
                 }
                 if (outfit.items.isEmpty()) Text("No garments", Modifier.padding(top = 5.dp), color = OutfitMuted, fontSize = 11.sp)
             }
@@ -182,7 +182,9 @@ private fun ErrorCard(message: String, retry: () -> Unit) {
 }
 
 @Composable
-private fun OutfitThumb(path: String, name: String, state: WardrobeState, wardrobe: WardrobeViewModel, modifier: Modifier = Modifier) {
+private fun OutfitThumb(itemId: String?, original: String, name: String, state: WardrobeState, wardrobe: WardrobeViewModel, modifier: Modifier = Modifier) {
+    // Outfit data only carries the original cut-out; the closet knows the clean AI picture, as on the closet cards.
+    val path = state.items.firstOrNull { it.id == itemId }?.completedPath?.takeIf(String::isNotBlank) ?: original
     var url by remember(path) { mutableStateOf<String?>(null) }
     LaunchedEffect(path, state.session?.accessToken) {
         val token = state.session?.accessToken

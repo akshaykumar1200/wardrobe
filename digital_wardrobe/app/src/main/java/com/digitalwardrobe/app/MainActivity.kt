@@ -81,6 +81,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.lifecycleScope
 import coil.compose.AsyncImage
@@ -769,6 +770,8 @@ private fun ClosetScreen(state: WardrobeState, vm: WardrobeViewModel, hasNoColou
                     DropdownMenuItem(text = { Text("Change profile photo") }, onClick = { accountMenu = false; onChangeProfilePhoto() })
                     DropdownMenuItem(text = { Text("Wear log") }, onClick = { accountMenu = false; onWearLog() })
                     DropdownMenuItem(text = { Text("Change password") }, onClick = { accountMenu = false; onPassword() })
+                    val uriHandler = LocalUriHandler.current
+                    DropdownMenuItem(text = { Text("Privacy policy") }, onClick = { accountMenu = false; runCatching { uriHandler.openUri("https://nonsenseoutfits.com/privacy") } })
                     DropdownMenuItem(text = { Text("Sign out") }, onClick = { accountMenu = false; vm.signOut() })
                     DropdownMenuItem(text = { Text("Delete account", color = DwDanger) }, onClick = { accountMenu = false; vm.clearDeleteError(); deleteAccountDialog = true })
                 }
