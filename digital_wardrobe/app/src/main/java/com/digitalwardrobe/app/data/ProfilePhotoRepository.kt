@@ -34,5 +34,7 @@ class StorageProfilePhotoRepository(
     override suspend fun isSkipped(userId: String): Boolean = preferences.getBoolean("skipped:$userId", false)
     override suspend fun setSkipped(userId: String) { preferences.edit().putBoolean("skipped:$userId", true).apply() }
 
+    fun clearSkipped(userId: String) { preferences.edit().remove("skipped:$userId").apply() }
+
     private fun path(userId: String) = "$userId/profile/avatar.jpg"
 }

@@ -131,6 +131,18 @@ class AppApiTest {
         assertEquals("i1", result.jsonObject["deleted"].toString().trim('"'))
     }
 
+    @Test fun deleteAccountPostsExplicitConfirmationAndReturnsServerResult() = runTest {
+        site.enqueue(MockResponse().setBody("""{"result":{"deleted":true,"files":3}}"""))
+        val session = Session("access", "refresh", 3600, User("u"))
+        val (result, _) = AppApi(site.url("/").toString(), SupabaseAuth(authServer.url("/").toString(), "key"))
+            .deleteAccount(session)
+        val request = site.takeRequest()
+        assertEquals("/api/app/deleteAccount", request.path)
+        assertEquals("{\"data\":{\"confirm\":\"DELETE\"}}", request.body.readUtf8())
+        assertEquals("true", result.jsonObject["deleted"].toString())
+        assertEquals("3", result.jsonObject["files"].toString())
+    }
+
     @Test fun wearFunctionsSendWebsiteDataBodiesAndDecodeResults() = runTest {
         site.enqueue(MockResponse().setBody("""{"result":[{"id":"w1","wornOn":"2026-11-28","items":[{"itemId":"i1","name":"Coat","available":true}]}]}"""))
         site.enqueue(MockResponse().setBody("""{"result":{"id":"w2","wornOn":"2026-11-27","items":[{"itemId":"i1","name":"Coat","available":true}]}}"""))

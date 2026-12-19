@@ -14,6 +14,7 @@ import com.digitalwardrobe.app.data.Storage
 import com.digitalwardrobe.app.data.UploadRepository
 import com.digitalwardrobe.app.data.LaptopApi
 import com.digitalwardrobe.app.data.SupabaseAuth
+import com.digitalwardrobe.app.data.StorageProfilePhotoRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +33,8 @@ data class WardrobeState(
     val loadingItems: Boolean = false,
     val aiStatus: AiStatus? = null,
     val notificationPermissionRequest: Boolean = false,
+    // Kept apart from `error`, which the Closet shows in place of the grid.
+    val deleteError: String? = null,
 )
 
 class WardrobeViewModel(application: Application) : AndroidViewModel(application) {
@@ -170,6 +173,27 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
         AiPictureWork.cancel(getApplication())
         androidx.work.WorkManager.getInstance(getApplication()).cancelUniqueWork("outfit_evening_reminder")
         mutable.value = WardrobeState(loadingSession = false)
+    }
+
+    fun clearDeleteError() { mutable.value = mutable.value.copy(deleteError = null) }
+
+    fun deleteAccount() = viewModelScope.launch {
+        val session = mutable.value.session ?: return@launch
+        mutable.value = mutable.value.copy(busy = true, deleteError = null)
+        runCatching {
+            api.deleteAccount(session)
+            auth.clearSession()
+            StorageProfilePhotoRepository(storage, getApplication()).clearSkipped(session.user.id)
+            AiPictureWork.cancel(getApplication())
+            androidx.work.WorkManager.getInstance(getApplication()).cancelUniqueWork("outfit_evening_reminder")
+        }
+            .onSuccess {
+                mutable.value = WardrobeState(loadingSession = false, error = "Your account has been deleted.")
+            }
+            .onFailure {
+                mutable.value = mutable.value.copy(busy = false,
+                    deleteError = "Couldn't delete your account. Check your connection and try again.")
+            }
     }
 
     fun selectCategory(value: String) { category = value; loadItems() }

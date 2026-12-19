@@ -744,6 +744,7 @@ private fun ClosetScreen(state: WardrobeState, vm: WardrobeViewModel, hasNoColou
     val statusStore = AiPictureStatusStore(androidx.compose.ui.platform.LocalContext.current)
     var dismissed by remember(aiStatus?.status) { mutableStateOf(statusStore.isDismissed()) }
     var accountMenu by remember { mutableStateOf(false) }
+    var deleteAccountDialog by remember { mutableStateOf(false) }
     // one scrolling grid, header as a full-width row, so landscape and small screens can reach the items
     LazyVerticalGrid(columns = GridCells.Adaptive(150.dp), modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
     item(span = { GridItemSpan(maxLineSpan) }) { Column {
@@ -769,6 +770,7 @@ private fun ClosetScreen(state: WardrobeState, vm: WardrobeViewModel, hasNoColou
                     DropdownMenuItem(text = { Text("Wear log") }, onClick = { accountMenu = false; onWearLog() })
                     DropdownMenuItem(text = { Text("Change password") }, onClick = { accountMenu = false; onPassword() })
                     DropdownMenuItem(text = { Text("Sign out") }, onClick = { accountMenu = false; vm.signOut() })
+                    DropdownMenuItem(text = { Text("Delete account", color = DwDanger) }, onClick = { accountMenu = false; vm.clearDeleteError(); deleteAccountDialog = true })
                 }
             }
         }
@@ -852,6 +854,19 @@ private fun ClosetScreen(state: WardrobeState, vm: WardrobeViewModel, hasNoColou
             else -> items(state.items, key = { it.id }) { item -> ClosetCard(item, state, vm) { onOpenItem(item) } }
         }
     }
+    if (deleteAccountDialog) AlertDialog(
+        onDismissRequest = { if (!state.busy) deleteAccountDialog = false },
+        title = { Text("Delete your account?") },
+        text = { Column {
+            Text("This permanently deletes your closet, outfits, plans, wear log, photos and your login. You can't undo this.")
+            state.deleteError?.let { Text(it, Modifier.padding(top = 10.dp), color = DwDanger) }
+        } },
+        confirmButton = { TextButton(onClick = vm::deleteAccount, enabled = !state.busy) {
+            if (state.busy) CircularProgressIndicator(Modifier.size(18.dp), color = DwDanger, strokeWidth = 2.dp)
+            else Text("Delete forever", color = DwDanger)
+        } },
+        dismissButton = { TextButton(onClick = { deleteAccountDialog = false }, enabled = !state.busy) { Text("Cancel", color = DwMuted) } },
+    )
 }
 
 @Composable

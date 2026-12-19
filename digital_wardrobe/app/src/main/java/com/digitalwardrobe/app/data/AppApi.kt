@@ -59,6 +59,9 @@ class AppApi(
     suspend fun deleteItem(id: String, session: Session): Pair<JsonElement, Session> =
         call("deleteItem", buildJsonObject { put("id", id) }, session) { it }
 
+    suspend fun deleteAccount(session: Session): Pair<JsonElement, Session> =
+        call("deleteAccount", buildJsonObject { put("confirm", "DELETE") }, session) { it }
+
     suspend fun createManualItem(input: ManualItemInput, session: Session): Pair<ClosetItem, Session> =
         call("createManualItem", buildJsonObject {
             put("name", input.name); put("category", input.category); put("color", input.color)
