@@ -73,6 +73,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.ImeAction
@@ -754,18 +756,16 @@ private fun ClosetScreen(state: WardrobeState, vm: WardrobeViewModel, hasNoColou
         Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Image(painterResource(R.drawable.logo_wordmark), "Nonsense Outfit", Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)))
-                Text("PERSONAL COLLECTION", color = Muted, fontSize = 10.sp, letterSpacing = 1.7.sp, fontWeight = FontWeight.Medium)
             }
             TextButton(onClick = vm::refresh, modifier = Modifier.heightIn(min = 48.dp)) { Text("Refresh", color = DarkSage) }
             Box {
-                TextButton(onClick = { accountMenu = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                TextButton(onClick = { accountMenu = true }, modifier = Modifier.heightIn(min = 48.dp).semantics(mergeDescendants = true) { contentDescription = "Account menu" }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val photo = profilePhoto.localImage ?: profilePhoto.imageUrl
                         if (photo != null) AsyncImage(photo, "Profile photo", Modifier.size(40.dp).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                         else Box(Modifier.size(40.dp).clip(CircleShape).background(DwWash), contentAlignment = Alignment.Center) {
                             Text(state.session?.user?.email?.firstOrNull()?.uppercase() ?: "?", color = DwInk, fontWeight = FontWeight.SemiBold)
                         }
-                        Text("Account ▾", Modifier.padding(start = 8.dp), color = DarkSage)
                     }
                 }
                 DropdownMenu(expanded = accountMenu, onDismissRequest = { accountMenu = false }) {
