@@ -561,7 +561,7 @@ private fun SignInScreen(state: WardrobeState, onSignIn: (String, String) -> Uni
     ) {
         Text("PERSONAL COLLECTION", color = Sage, fontSize = 11.sp, letterSpacing = 2.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(10.dp))
-        Text("Digital Wardrobe", color = Ink, fontFamily = FontFamily.Serif, fontSize = 36.sp)
+        Text("Nonsense Outfit", color = Ink, fontFamily = FontFamily.Serif, fontSize = 36.sp)
         Spacer(Modifier.height(8.dp))
         Text("A thoughtful home for everything you wear.", color = Muted, fontSize = 15.sp)
         Spacer(Modifier.height(32.dp))
