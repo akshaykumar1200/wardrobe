@@ -753,7 +753,7 @@ private fun ClosetScreen(state: WardrobeState, vm: WardrobeViewModel, hasNoColou
     item(span = { GridItemSpan(maxLineSpan) }) { Column {
         Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Image(painterResource(R.drawable.logo_wordmark), "Nonsense Outfit", Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)))
+                Image(painterResource(R.drawable.logo_wordmark), "Nonsense Outfit", Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)))
                 Text("PERSONAL COLLECTION", color = Muted, fontSize = 10.sp, letterSpacing = 1.7.sp, fontWeight = FontWeight.Medium)
             }
             TextButton(onClick = vm::refresh, modifier = Modifier.heightIn(min = 48.dp)) { Text("Refresh", color = DarkSage) }
